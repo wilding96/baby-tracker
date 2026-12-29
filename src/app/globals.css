@@ -154,6 +154,22 @@
   box-shadow: 0 8px 20px rgba(61, 52, 40, 0.08);
 }
 
+/* 成长时间线内部滚动：细滚动条，避免抢内容宽度 */
+.timeline-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 253, 245, 0.75) transparent;
+}
+.timeline-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.timeline-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.timeline-scroll::-webkit-scrollbar-thumb {
+  border-radius: 9999px;
+  background: rgba(255, 253, 245, 0.65);
+}
+
 /* 全站统一加载态：三个跳动的小点 */
 .island-loading-dots {
   display: inline-flex;

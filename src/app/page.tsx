@@ -26,7 +26,7 @@ import CelebrationOverlay from "@/components/CelebrationOverlay";
 import BabyAge from "@/components/BabyAge";
 import AgeBadge from "@/components/AgeBadge";
 import StreakHeatmap from "@/components/StreakHeatmap";
-import { PageLoading } from "@/components/ui/page-loading";
+import { SheepLoadingScreen } from "@/components/sheep-loader/SheepLoadingScreen";
 import TaskMonsters from "@/components/TaskMonsters";
 import ShareCard from "@/components/ShareCard";
 import AnchorNav from "@/components/AnchorNav";
@@ -44,6 +44,8 @@ import {
   Stethoscope,
   Sparkles,
   Trash2,
+  Search,
+  X,
   Plus,
   Droplets,
   BarChart3,
@@ -116,7 +118,9 @@ export default function Home() {
   const [userId, setUserId] = useState<string | null>(null);
   const [events, setEvents] = useState<GrowthEvent[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadProgress, setLoadProgress] = useState(10);
   const [logsLoading, setLogsLoading] = useState(true);
+  const [searchQuery, setSearchQuery] = useState("");
   const [dialogOpen, setDialogOpen] = useState(false);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [todaySummary, setTodaySummary] = useState({
@@ -141,6 +145,7 @@ export default function Home() {
   useEffect(() => {
     const init = async () => {
       try {
+        setLoadProgress((prev) => Math.max(prev, 15));
         const {
           data: { user },
         } = await supabase.auth.getUser();
@@ -150,6 +155,7 @@ export default function Home() {
           return;
         }
 
+        setLoadProgress((prev) => Math.max(prev, 35));
         setUserId(user.id);
 
         const { data: relationData, error: relationError } = await supabase
@@ -190,6 +196,7 @@ export default function Home() {
           return;
         }
 
+        setLoadProgress((prev) => Math.max(prev, 60));
         setBabyId(currentBabyId);
         if (baby?.name) {
           setBabyName(baby.name);
@@ -227,6 +234,7 @@ export default function Home() {
         console.error("初始化成长事件失败", error);
         setEvents([]);
       } finally {
+        setLoadProgress((prev) => Math.max(prev, 85));
         setLoading(false);
       }
     };
@@ -317,13 +325,30 @@ export default function Home() {
 
     setLogsLoading(true);
     Promise.all([fetchToday(), fetchLogDates()]).finally(() => {
-      if (!cancelled) setLogsLoading(false);
+      if (!cancelled) {
+        setLoadProgress((prev) => Math.max(prev, 100));
+        setLogsLoading(false);
+      }
     });
 
     return () => {
       cancelled = true;
     };
   }, [babyId]);
+
+  // 加载期间让进度缓慢爬升，避免接口慢时进度条长时间停住（最多到 90）
+  useEffect(() => {
+    const isBusy = loading || (!!babyId && logsLoading);
+    if (!isBusy) return;
+
+    const timer = window.setInterval(() => {
+      setLoadProgress((prev) =>
+        prev >= 90 ? prev : Math.min(90, prev + Math.max(0.4, (90 - prev) * 0.04)),
+      );
+    }, 180);
+
+    return () => window.clearInterval(timer);
+  }, [loading, babyId, logsLoading]);
 
   const sortedDesc = useMemo(
     () =>
@@ -332,6 +357,22 @@ export default function Home() {
       ),
     [events],
   );
+
+  // 时间线搜索：标题、备注、类型、日期都能搜
+  const filteredDesc = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    if (!query) return sortedDesc;
+
+    return sortedDesc.filter((event) => {
+      const typeLabel = eventTypeMap[event.type].label;
+      const dateLabel = format(parseISO(event.date), "yyyy年M月d日");
+      const age = getBabyAgeAt(babyBirthday, event.date);
+      return [event.title, event.notes, typeLabel, dateLabel, age?.label ?? ""]
+        .join(" ")
+        .toLowerCase()
+        .includes(query);
+    });
+  }, [sortedDesc, searchQuery, babyBirthday]);
 
   const nextEvent = useMemo(() => {
     const today = startOfDay(new Date()).getTime();
@@ -430,7 +471,7 @@ export default function Home() {
 
   // 事件与今日记录都到位后再渲染，避免先闪一下"暂无事件 / 0 ml"
   if (loading || (!!babyId && logsLoading)) {
-    return <PageLoading fullScreen label="正在加载成长记录…" />;
+    return <SheepLoadingScreen value={loadProgress} label="正在加载成长记录…" />;
   }
 
   return (
@@ -547,8 +588,39 @@ export default function Home() {
               <CardTitle className="text-sm text-white flex items-center gap-2 drop-shadow-sm">
                 <Sparkles size={14} className="text-white/90" />
                 成长时间线
+                {sortedDesc.length > 0 && (
+                  <span className="ml-auto rounded-full bg-white/20 px-2 py-0.5 text-[11px] font-bold text-white/90">
+                    {filteredDesc.length}/{sortedDesc.length}
+                  </span>
+                )}
               </CardTitle>
-          </CardHeader>
+              {sortedDesc.length > 0 && (
+                <div className="relative mt-1.5">
+                  <Search
+                    size={15}
+                    className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#9f927d]"
+                  />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="搜索标题、备注、类型或日期"
+                    aria-label="搜索成长事件"
+                    className="h-10 w-full rounded-full border-2 border-white/70 bg-white/90 pl-9 pr-9 text-sm font-semibold text-[#725d42] placeholder:text-[#b0a38f] outline-none transition-colors focus:border-[#f7cd67]"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery("")}
+                      aria-label="清空搜索"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-[#9f927d] transition-colors hover:bg-[#f0e8d8] hover:text-[#725d42]"
+                    >
+                      <X size={14} />
+                    </button>
+                  )}
+                </div>
+              )}
+            </CardHeader>
           <CardContent className="p-1">
             {sortedDesc.length === 0 ? (
               <Reveal>
@@ -556,17 +628,23 @@ export default function Home() {
                   暂无事件，先添加第一条体检/疫苗/大事件吧。
                 </div>
               </Reveal>
+            ) : filteredDesc.length === 0 ? (
+              <Reveal>
+                <div className="rounded-3xl border-2 border-dashed border-white/55 bg-white/70 p-6 text-center text-sm font-semibold text-[#725d42]">
+                  没有找到和「{searchQuery.trim()}」匹配的事件
+                </div>
+              </Reveal>
             ) : (
-              <div className="space-y-4">
-                {sortedDesc.map((event, index) => {
+              <div className="timeline-scroll max-h-[min(58vh,26rem)] space-y-4 overflow-y-auto px-0.5 py-1">
+                {filteredDesc.map((event, index) => {
                   const typeMeta = eventTypeMap[event.type];
                   const Icon = typeMeta.icon;
                   const isFirst = index === 0;
-                  const isLast = index === sortedDesc.length - 1;
+                  const isLast = index === filteredDesc.length - 1;
                   const age = getBabyAgeAt(babyBirthday, event.date);
 
                   return (
-                    <Reveal key={event.id} delay={index * 60}>
+                    <Reveal key={event.id} delay={Math.min(index, 5) * 60}>
                       <div className="relative grid grid-cols-[2.5rem_minmax(0,1fr)] gap-3">
                       <div className="relative flex justify-center">
                         {!isFirst && (
